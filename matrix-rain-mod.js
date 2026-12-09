@@ -22,6 +22,7 @@
   }
 
   const STORAGE_KEY = "t3code:matrix-rain-settings:v1";
+  const HEADER_KEY = "t3code:matrix-rain-sidebar-header:v1";
   const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
 
   // Classic Katakana + numeric set from https://github.com/bad1dea/lively_matrix/blob/master/script.js
@@ -304,6 +305,33 @@
 
   function buildStylesheet() {
     return `
+      html[data-t3-matrix-header] [data-sidebar="sidebar"] :is(.sidebar-stage-backdrop:not(.t3-matrix-header), [data-environment-identification="pill"]) {
+        display: none;
+      }
+      .t3-matrix-header {
+        --ink: rgb(var(--matrix-theme-accent-rgb, 0, 255, 70));
+        color: var(--ink);
+        background:
+          radial-gradient(ellipse at 76% 5%, color-mix(in srgb, var(--ink) 30%, transparent), transparent 62%),
+          radial-gradient(ellipse at 18% 50%, color-mix(in srgb, var(--ink) 12%, transparent), transparent 48%);
+      }
+      .t3-matrix-header span {
+        position: absolute;
+        right: calc(5% + var(--column) * 7%);
+        bottom: 100%;
+        writing-mode: vertical-rl;
+        text-orientation: upright;
+        font: 500 9px/1 ui-monospace, monospace;
+        opacity: .55;
+        color: var(--ink);
+        mask-image: linear-gradient(transparent, #000);
+        animation: t3-header-fall 6s linear infinite;
+        animation-delay: calc(-1.7s * (var(--column) + 1));
+      }
+      @keyframes t3-header-fall { to { transform: translateY(calc(100% + 5rem)); } }
+      @media (prefers-reduced-motion: reduce) {
+        .t3-matrix-header span { animation-play-state: paused; }
+      }
       #t3-matrix-rain-canvas {
         position: fixed !important;
         inset: 0 !important;
@@ -337,6 +365,11 @@
         position: relative;
         z-index: 1;
         background-color: transparent !important;
+      }
+
+      /* T3's boot splash paints an opaque theme background that hid the rain except a strip at the right edge. */
+      html[data-t3-matrix-rain] #boot-shell {
+        background: transparent !important;
       }
 
       /* Make T3 Code's root theme tokens translucent when Matrix Rain is active */
@@ -1332,7 +1365,7 @@
       <div class="t3-matrix-row">
         <div class="t3-matrix-label">
           <span>Show Floating Pill</span>
-          <span class="t3-matrix-sub">Bottom-right quick toggle (always in Appearance)</span>
+          <span class="t3-matrix-sub">Bottom-right quick toggle · Ctrl+Alt+M to hide/show</span>
         </div>
         <button type="button" class="t3-matrix-switch" data-matrix-action="toggle-show-pill" aria-checked="${s.showPill}" aria-label="Show Floating Pill"></button>
       </div>
@@ -1555,6 +1588,10 @@
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "m") {
       e.preventDefault();
       updateSetting({ enabled: !state.settings.enabled });
+    } else if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.code === "KeyM") {
+      // e.code: Alt changes e.key on some layouts
+      e.preventDefault();
+      updateSetting({ showPill: !state.settings.showPill, panelOpen: false });
     } else if (e.key === "Escape" && state.settings.panelOpen) {
       updateSetting({ panelOpen: false });
     }
@@ -1564,6 +1601,46 @@
     if (!state.settings.panelOpen || !state.widgetEl) return;
     if (!state.widgetEl.contains(e.target)) {
       updateSetting({ panelOpen: false });
+    }
+  }
+
+  function syncHeaderArtwork() {
+    if (!document.documentElement.hasAttribute("data-t3-matrix-header")) {
+      document.querySelectorAll(".t3-matrix-header").forEach(el => el.remove());
+      return;
+    }
+    // Use T3's artwork layer inside the title bar. Its mask blends the scene into Search.
+    const toolbars = document.querySelectorAll('[data-sidebar="sidebar"] [class~="h-[var(--workspace-topbar-height)]"].flex-row');
+    for (const toolbar of toolbars) {
+      if (toolbar.querySelector(":scope > .t3-matrix-header")) continue;
+      const art = document.createElement("div");
+      art.className = "t3-matrix-header sidebar-stage-backdrop pointer-events-none absolute inset-x-0 top-0 z-0 h-20 select-none overflow-hidden";
+      art.setAttribute("aria-hidden", "true");
+      ["ﾏ10ｼ", "01ﾈ", "ﾂ7ﾚ0", "1ﾊ01", "ﾇ0ｿ", "0ﾗ1"].forEach((text, column) => {
+        const stream = document.createElement("span");
+        stream.textContent = text;
+        stream.style.setProperty("--column", column);
+        art.append(stream);
+      });
+      toolbar.prepend(art);
+    }
+  }
+
+  function applyHeaderSelection(selected) {
+    document.documentElement.toggleAttribute("data-t3-matrix-header", selected);
+    syncHeaderArtwork();
+    window.dispatchEvent(new Event("t3-matrix-header-change"));
+  }
+
+  function setHeaderSelected(selected) {
+    if (selected) window.localStorage.setItem(HEADER_KEY, "1");
+    else window.localStorage.removeItem(HEADER_KEY);
+    applyHeaderSelection(selected);
+  }
+
+  function onHeaderStorage(event) {
+    if (event.key === HEADER_KEY || event.key === null) {
+      applyHeaderSelection(window.localStorage.getItem(HEADER_KEY) === "1");
     }
   }
 
@@ -1580,6 +1657,7 @@
       document.head.appendChild(state.styleEl);
     }
     maybeInjectAppearanceSettingsCard();
+    if (document.documentElement.hasAttribute("data-t3-matrix-header")) syncHeaderArtwork();
   }
 
   function scheduleReconcileDom() {
@@ -1591,6 +1669,8 @@
     if (state.mounted) return;
     if (!document.head || !document.body) return;
     state.mounted = true;
+    applyHeaderSelection(window.localStorage.getItem(HEADER_KEY) === "1");
+    window.addEventListener("storage", onHeaderStorage);
 
     ensureT3ThemeRegistered(state.settings);
 
@@ -1637,6 +1717,7 @@
   // Expose public API & Lively Wallpaper listener
   window.livelyPropertyListener = livelyPropertyListener;
   window.T3MatrixRain = {
+    setHeaderSelected,
     getSettings: () => ({ ...state.settings }),
     updateSetting,
     resetSettings,
@@ -1660,6 +1741,8 @@
       document.removeEventListener("pointerdown", onDocumentPointerDown, true);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       state.observer?.disconnect();
+      window.removeEventListener("storage", onHeaderStorage);
+      applyHeaderSelection(false);
       state.canvas?.remove();
       state.styleEl?.remove();
       state.widgetEl?.remove();

@@ -18,7 +18,10 @@ An animated **Matrix Digital Rain** theme and UI mod for **T3 Code**, inspired b
 - **Matching Neon Splitters**:
   - Automatically styles T3 Code splitters & resize handles (`[data-slot="sidebar-rail"]`, vertical panel splitters `.cursor-col-resize`, horizontal terminal drawer splitters `.cursor-row-resize`) with configurable neon glow, color sync, and core thickness without affecting decorative menu or page separators.
 - **Flexible Controls**:
-  - Toggle via the floating **`[ ｱ Matrix ON ]`** pill in the bottom-right corner (can be hidden in settings; press `Esc` or click outside to close), the injected **Settings → Appearance** card, or **`Ctrl+Shift+M`**.
+  - Toggle via the floating **`[ ｱ Matrix ON ]`** pill in the bottom-right corner (hide/show it with **`Ctrl+Alt+M`** or the *Show Floating Pill* switch; press `Esc` or click outside to close), the injected **Settings → Appearance** card, or **`Ctrl+Shift+M`**.
+  - The rain also shows behind T3 Code's boot splash.
+- **Sidebar Header Artwork**:
+  - Select **Settings → Appearance → Environment identification → Matrix Rain** to replace T3's sidebar header artwork with falling Matrix glyphs in your symbol color. They sit behind the title and navigation controls and fade into the sidebar. Each PC saves its own selection.
 
 ## Files
 
@@ -51,6 +54,8 @@ Check whether your current T3 Code installation is patched and up to date (safe 
 node install.mjs --status
 # or: powershell -ExecutionPolicy Bypass -File .\install.ps1 -Status
 ```
+
+On T3 Code builds with the Environment identification setting, `--status` also lists `Matrix header picker`; it should read `up-to-date`.
 
 Or run Node directly with T3 Code closed:
 
