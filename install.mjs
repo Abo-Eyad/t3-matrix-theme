@@ -24,6 +24,69 @@ const JS_MARKER_START = "/* === T3-MATRIX-RAIN-MOD-JS-START === */";
 const JS_MARKER_END = "/* === T3-MATRIX-RAIN-MOD-JS-END === */";
 const HASH_MARKER_PREFIX = "/* T3-MATRIX-HASH:";
 
+const APPEARANCE_CHUNK = /^_chat\.settings\.appearance-[\w-]+\.js$/;
+// The desktop build ships compiled React. Only extend a recognized picker, as one unit.
+const HEADER_ROWS = [
+  ["Wt,{...sn,description:C,resetAction:cn,control:", "Wt", "Jt"],
+  ["_,{...z,description:B,resetAction:V,control:W}", "_", "Yt"],
+];
+
+// Serialized into the appearance chunk. Reuse the native row, select, items and reset button.
+function t3MatrixHeaderRow({ React, Row, Reset, control, resetAction, ...row }) {
+  const selected = React.useSyncExternalStore(t3SubscribeHeader, t3ReadHeader);
+  const [trigger, menu] = control.props.children;
+  const options = React.Children.toArray(menu.props.children);
+  const item = React.cloneElement(options[0], { key: "matrix-rain", value: "matrix-rain" }, "Matrix Rain");
+  const choose = value => {
+    const matrix = value === "matrix-rain";
+    window.T3MatrixRain.setHeaderSelected(matrix);
+    if (!matrix) control.props.onValueChange(value);
+  };
+  const select = React.cloneElement(control, {
+    value: selected ? "matrix-rain" : control.props.value, onValueChange: choose,
+  }, selected ? React.cloneElement(trigger, {}, React.cloneElement(trigger.props.children, {}, "Matrix Rain")) : trigger,
+  React.cloneElement(menu, {}, [...options, item]));
+  if (selected) {
+    row.description = "Show Matrix Rain artwork in the sidebar header.";
+    resetAction = React.createElement(Reset, {
+      label: "environment identification", ariaLabel: "Reset environment identification to default",
+      onClick: () => choose("artwork"),
+    });
+  }
+  return React.createElement(Row, { ...row, control: select, resetAction });
+}
+
+function t3ReadHeader() {
+  return document.documentElement.hasAttribute("data-t3-matrix-header");
+}
+function t3SubscribeHeader(listener) {
+  window.addEventListener("t3-matrix-header-change", listener);
+  return () => window.removeEventListener("t3-matrix-header-change", listener);
+}
+const HEADER_START = "\n/* T3-MATRIX-HEADER-START */\n";
+const HEADER_END = "\n/* T3-MATRIX-HEADER-END */\n";
+const HEADER_BRIDGE = `${HEADER_START}${t3MatrixHeaderRow}\n${t3ReadHeader}\n${t3SubscribeHeader}${HEADER_END}`;
+
+function updateHeaderPicker(source, remove = false) {
+  const start = source.indexOf(HEADER_START);
+  const end = source.indexOf(HEADER_END, start);
+  const installed = start >= 0 && end >= 0;
+  if (installed && !remove) return source.slice(0, start) + HEADER_BRIDGE + source.slice(end + HEADER_END.length);
+  if (!installed && remove) return source;
+  for (const [original, row, reset] of HEADER_ROWS) {
+    const replacement = original.replace(row + ",{", `t3MatrixHeaderRow,{React:Z,Row:${row},Reset:${reset},`);
+    const from = remove ? replacement : original;
+    if (source.split(from).length !== 2) continue;
+    const clean = installed ? source.slice(0, start) + source.slice(end + HEADER_END.length) : source;
+    const result = clean.replace(from, () => remove ? original : replacement);
+    return remove ? result : result + HEADER_BRIDGE;
+  }
+  if (source.includes("environmentIdentificationMode")) {
+    console.warn("[!] Unrecognized Environment identification picker. Skipping the sidebar header option.");
+  }
+  return source;
+}
+
 const argValue = (flag) => {
   const i = process.argv.indexOf(flag);
   return i === -1 ? undefined : process.argv[i + 1];
@@ -225,6 +288,12 @@ function inspectServerAsar(asarPath, expectedHash) {
   const assetsNode = clientNode.assets?.files;
   if (assetsNode) {
     for (const [fileName, entry] of Object.entries(assetsNode)) {
+      if (APPEARANCE_CHUNK.test(fileName) && !entry.unpacked) {
+        const source = readFileEntry(entry).toString("utf8");
+        if (source.includes("environmentIdentificationMode")) {
+          checks.push({ file: "Matrix header picker", state: source.includes(HEADER_BRIDGE) ? "up-to-date" : "unpatched" });
+        }
+      }
       if (/^index-[A-Za-z0-9_-]+\.js$/.test(fileName) && !entry.unpacked) {
         const js = readFileEntry(entry).toString("utf8");
         checks.push({
@@ -305,6 +374,14 @@ function patchServerAsar(asarPath, modCode, remove = false) {
     const assetsNode = clientNode.assets?.files;
     if (assetsNode) {
       for (const [fileName, entry] of Object.entries(assetsNode)) {
+        if (APPEARANCE_CHUNK.test(fileName) && !entry.unpacked) {
+          const source = readFileEntry(entry).toString("utf8");
+          const patched = updateHeaderPicker(source);
+          if (patched !== source) {
+            appendFileEntry(entry, Buffer.from(patched, "utf8"));
+            patchedFiles.push("Matrix header picker");
+          }
+        }
         if (/^index-[A-Za-z0-9_-]+\.js$/.test(fileName) && !entry.unpacked) {
           const origJs = readFileEntry(entry).toString("utf8");
           const patchedJs = patchJsContent(origJs, modCode, false);
@@ -404,6 +481,14 @@ function runStatusCheck({ t3Dir, stateFile, resourcesDir, expectedHash, mods }) 
         const assetsDir = path.join(clientDir, "assets");
         if (fs.existsSync(assetsDir)) {
           for (const f of fs.readdirSync(assetsDir)) {
+            if (APPEARANCE_CHUNK.test(f)) {
+              const js = fs.readFileSync(path.join(assetsDir, f), "utf8");
+              if (js.includes("environmentIdentificationMode")) {
+                const installed = js.includes(HEADER_BRIDGE);
+                console.log(`[${installed ? "+" : "!"}] Runtime ${ver} Matrix header picker: ${installed ? "up-to-date" : "unpatched"}`);
+                if (!installed) needsAction = true;
+              }
+            }
             if (/^index-[A-Za-z0-9_-]+\.js$/.test(f)) {
               const js = fs.readFileSync(path.join(assetsDir, f), "utf8");
               const st = inspectContentStatus(js, expectedHash, js.includes(JS_MARKER_START));
@@ -497,6 +582,12 @@ function main() {
       const assetsDir = path.join(clientDir, "assets");
       if (fs.existsSync(assetsDir)) {
         for (const f of fs.readdirSync(assetsDir)) {
+          if (APPEARANCE_CHUNK.test(f)) {
+            const jsPath = path.join(assetsDir, f);
+            const source = fs.readFileSync(jsPath, "utf8");
+            const patched = updateHeaderPicker(source, isUninstall);
+            if (patched !== source) fs.writeFileSync(jsPath, patched, "utf8");
+          }
           if (/^index-[A-Za-z0-9_-]+\.js$/.test(f)) {
             const jsPath = path.join(assetsDir, f);
             const jsContent = fs.readFileSync(jsPath, "utf8");
